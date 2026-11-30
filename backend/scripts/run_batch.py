@@ -3,12 +3,11 @@
 Usage (from backend/): python -m scripts.run_batch --n 50 --seed 42
 """
 import argparse
-import sys
 import time
 from pathlib import Path
 
 from pipeline.docgen import generate_batch
-from pipeline.llm import GeminiClient
+from pipeline.llm import make_provider
 from pipeline.orchestrator import run_pipeline
 from tracing.exporter import ForensicsExporter
 from tracing.recorder import PayloadRecorder
@@ -18,7 +17,7 @@ from tracing.store import connect
 DATA = Path(__file__).resolve().parents[2] / "data"
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--n", type=int, default=50)
     parser.add_argument("--seed", type=int, default=42)
@@ -29,7 +28,7 @@ def main():
     conn = connect(DATA / "forensics.db")
     recorder = PayloadRecorder()
     tracer = build_tracer(ForensicsExporter(conn, DATA / "traces", recorder))
-    llm = GeminiClient()
+    llm = make_provider()
 
     for doc in generate_batch(args.n, args.seed):
         trace_id = run_pipeline(doc["text"], doc["doc_id"], llm, tracer, recorder)
@@ -39,4 +38,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

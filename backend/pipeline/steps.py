@@ -1,6 +1,10 @@
-from pipeline.llm import LLMCall, LLMClient
+from pipeline.llm import LLMCall, LLMProvider
 from pipeline.models import (
-    Classification, DocumentType, ExtractedEntities, RawDocument, Summary,
+    Classification,
+    DocumentType,
+    ExtractedEntities,
+    RawDocument,
+    Summary,
 )
 
 EXTRACT_PROMPT = """You are an entity extraction engine for business documents.
@@ -48,24 +52,26 @@ EXTRACTED ENTITIES:
 """
 
 
-def intake(text: str, doc_id: str, metadata: dict | None = None):
+def intake(
+    text: str, doc_id: str, metadata: dict[str, str] | None = None
+) -> tuple[RawDocument, None]:
     return RawDocument(doc_id=doc_id, text=text, metadata=metadata or {}), None
 
 
-def extract(llm: LLMClient, doc: RawDocument) -> tuple[ExtractedEntities, LLMCall]:
+def extract(llm: LLMProvider, doc: RawDocument) -> tuple[ExtractedEntities, LLMCall]:
     prompt = EXTRACT_PROMPT.format(text=doc.text)
     return llm.generate_structured(prompt, ExtractedEntities)
 
 
 def classify(
-    llm: LLMClient, doc: RawDocument, entities: ExtractedEntities
+    llm: LLMProvider, doc: RawDocument, entities: ExtractedEntities
 ) -> tuple[Classification, LLMCall]:
     prompt = CLASSIFY_PROMPT.format(text=doc.text, entities=entities.model_dump_json())
     return llm.generate_structured(prompt, Classification)
 
 
 def summarize(
-    llm: LLMClient, doc: RawDocument, entities: ExtractedEntities, doc_type: DocumentType
+    llm: LLMProvider, doc: RawDocument, entities: ExtractedEntities, doc_type: DocumentType
 ) -> tuple[Summary, LLMCall]:
     prompt = SUMMARIZE_PROMPT.format(
         doc_type=doc_type.value,

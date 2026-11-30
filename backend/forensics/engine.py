@@ -1,7 +1,9 @@
 import json
+from typing import Any
 
 from pydantic import BaseModel, Field
 
+from pipeline.llm import LLMProvider
 from pipeline.models import Diagnosis, FailureCategory, StepJudgement
 
 JUDGE_PROMPT = """You are a strict QA judge for the "{step}" step of a document pipeline.
@@ -44,9 +46,10 @@ class CategoryVerdict(BaseModel):
     explanation: str
 
 
-def diagnose(trace_doc: dict, llm) -> Diagnosis:
+def diagnose(trace_doc: dict[str, Any], llm: LLMProvider) -> Diagnosis:
     spans = [s for s in trace_doc["spans"] if s["step"] != "pipeline"]
     judgements: list[StepJudgement] = []
+    unjudged: set[str] = set()
     for s in spans:
         if s["status"] == "error":
             judgements.append(StepJudgement(
@@ -63,10 +66,11 @@ def diagnose(trace_doc: dict, llm) -> Diagnosis:
             judgements.append(StepJudgement(
                 step=s["step"], score=verdict.score, reasoning=verdict.reasoning))
         except Exception as exc:
+            unjudged.add(s["step"])
             judgements.append(StepJudgement(
                 step=s["step"], score=3, reasoning=f"unjudgeable: {exc}"))
 
-    root_step, confident = _find_root_cause(judgements)
+    root_step, confident = _find_root_cause(judgements, unjudged)
     category = _classify(llm, root_step, judgements)
     evidence = [f"{j.step}: score {j.score}/5 — {j.reasoning}" for j in judgements]
     return Diagnosis(
@@ -76,17 +80,21 @@ def diagnose(trace_doc: dict, llm) -> Diagnosis:
     )
 
 
-def _find_root_cause(judgements: list[StepJudgement]) -> tuple[str, bool]:
+def _find_root_cause(
+    judgements: list[StepJudgement], unjudged: set[str]
+) -> tuple[str, bool]:
+    # unjudgeable steps carry a placeholder score: they can be neither blamed nor a baseline
+    judged = [j for j in judgements if j.step not in unjudged]
     prev_score = 5
-    for j in judgements:
+    for j in judged:
         if j.score <= prev_score - 2:
             return j.step, True
         prev_score = j.score
-    worst = min(judgements, key=lambda j: j.score)
+    worst = min(judged or judgements, key=lambda j: j.score)
     return worst.step, False
 
 
-def _classify(llm, root_step: str, judgements: list[StepJudgement]) -> FailureCategory:
+def _classify(llm: LLMProvider, root_step: str, judgements: list[StepJudgement]) -> FailureCategory:
     findings = "\n".join(f"- {j.step}: {j.score}/5 — {j.reasoning}" for j in judgements)
     prompt = CATEGORY_PROMPT.format(step=root_step, findings=findings)
     try:
