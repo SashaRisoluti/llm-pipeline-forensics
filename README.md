@@ -7,6 +7,8 @@ On a seeded benchmark of injected faults it names the right failing step for 7 o
 [![tests](https://github.com/SashaRisoluti/llm-pipeline-forensics/actions/workflows/tests.yml/badge.svg)](https://github.com/SashaRisoluti/llm-pipeline-forensics/actions/workflows/tests.yml)
 ![licence](https://img.shields.io/badge/licence-MIT-blue)
 
+![Dashboard: most common failure types, failures per pipeline step, flagged traces over time and eval pass rate](docs/img/dashboard.png)
+
 ## Why it matters
 
 When a document pipeline (intake → extraction → classification → summarisation) returns a wrong summary, the visible error is rarely where the fault started. A hallucinated amount in extraction becomes a wrong category, then a confident but wrong summary. Teams debug this by reading logs step by step.
@@ -68,6 +70,10 @@ Of 50 seeded synthetic documents, 12 carry an injected fault. Each one is flagge
 Reproduce with `cd backend && python -m scripts.evaluate_diagnosis --n 50 --seed 42` (needs `GEMINI_API_KEY`; measured with `gemini-3.5-flash-lite` on 2026-11-17, 0 / 50 pipeline runs errored). Runs whose pipeline errors are reported and left out of the scores.
 
 Currency mismatches are traced reliably; ambiguous-category faults are not yet traced to classification. Twelve documents is a small sample, so read the percentages as indicative. The timing is wall-clock and includes retry back-off on the Gemini free tier.
+
+## Interface
+
+![Trace view: the four pipeline steps as a graph, with the selected step's input, output, prompt and raw response](docs/img/trace.png)
 
 ## API
 
