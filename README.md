@@ -102,7 +102,29 @@ export OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental
 export OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=span_only
 ```
 
-**Mapping spans to steps.** By default, the direct children of the root span are the steps. Everything below a step folds into it: token counts are summed, and the prompt and response come from the LLM call inside. For other trace shapes, write rules in a TOML file and set `FORENSICS_INGEST_CONFIG` to its path. Rules are checked in order, and the first match wins:
+**Hand-written pipelines.** The SDK in [`sdk/`](sdk/) (`pip install -e sdk`) marks each step with one decorator or one `with` block:
+
+```python
+import forensics_sdk as forensics
+
+forensics.init("http://localhost:4318")    # skip if your app already configures OpenTelemetry
+
+@forensics.step("extract")                 # records arguments and return value
+def extract(doc: str) -> dict: ...
+
+@forensics.step("kyc", capture=False)      # opt out for steps that handle personal data
+def kyc(cpr_number: str) -> bool: ...
+
+with forensics.pipeline("invoice"):
+    entities = extract(doc)
+    with forensics.step("summarize") as s:
+        s.input(entities)
+        s.output(summary := summarise(entities))
+```
+
+SDK steps are found wherever they sit in the trace, for example inside a web request span. Captured values leave your process in full; the server truncates them before storage.
+
+**Mapping spans to steps.** Without a config file, steps marked by the SDK are used if the trace has any; otherwise the direct children of the root span are the steps. Everything below a step folds into it: token counts are summed, and the prompt and response come from the LLM call inside. For other trace shapes, write rules in a TOML file and set `FORENSICS_INGEST_CONFIG` to its path. Rules are checked in order, and the first match wins:
 
 ```toml
 [ingest]
@@ -137,6 +159,7 @@ pytest                      # runs fully offline with a mock LLM
 ruff check . && mypy .      # lint and strict type check, as in CI
 uvicorn api.app:create_default_app --factory --reload
 cd ../frontend && npm install && npm run dev
+cd ../sdk && pip install -e ".[dev]" && pytest   # the pipeline SDK, tested separately
 ```
 
 ## Limitations

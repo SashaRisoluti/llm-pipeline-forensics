@@ -23,6 +23,23 @@ jobs:
       # offline: tests use the mock LLM, no GEMINI_API_KEY in CI
       - run: pytest -q
 
+  sdk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"  # the SDK's minimum
+          cache: pip
+          cache-dependency-path: sdk/pyproject.toml
+      - run: pip install -e ".[dev]"
+      - run: ruff check .
+      - run: mypy .
+      - run: pytest -q
+
   frontend:
     runs-on: ubuntu-latest
     defaults:
