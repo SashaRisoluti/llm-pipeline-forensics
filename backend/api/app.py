@@ -11,6 +11,8 @@ from pydantic import BaseModel
 from evals.runner import run_evals
 from evals.store import EvalCase, create_case
 from forensics.engine import diagnose
+from ingest.api import make_router
+from ingest.config import IngestConfig, load_config
 from pipeline.llm import LLMProvider, make_provider
 from pipeline.models import Diagnosis
 from pipeline.orchestrator import run_pipeline
@@ -34,7 +36,9 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def create_app(data_dir: Path, llm: LLMProvider | None = None) -> FastAPI:
+def create_app(
+    data_dir: Path, llm: LLMProvider | None = None, ingest_config: IngestConfig | None = None
+) -> FastAPI:
     data_dir = Path(data_dir)
     conn = connect(data_dir / "forensics.db")
     recorder = PayloadRecorder()
@@ -42,10 +46,14 @@ def create_app(data_dir: Path, llm: LLMProvider | None = None) -> FastAPI:
     evals_dir = data_dir / "evals"
     if llm is None:
         llm = make_provider()
+    if ingest_config is None:
+        config_path = os.environ.get("FORENSICS_INGEST_CONFIG")
+        ingest_config = load_config(Path(config_path) if config_path else None)
 
     app = FastAPI(title="Failure Forensics")
     app.add_middleware(CORSMiddleware, allow_origins=["*"],
                        allow_methods=["*"], allow_headers=["*"])
+    app.include_router(make_router(conn, data_dir / "traces", ingest_config))
 
     def load_trace(trace_id: str) -> dict[str, Any]:
         row = conn.execute(
@@ -90,6 +98,8 @@ def create_app(data_dir: Path, llm: LLMProvider | None = None) -> FastAPI:
     @app.post("/api/traces/{trace_id}/flag")
     def flag(trace_id: str) -> dict[str, Any]:
         trace_doc = load_trace(trace_id)
+        if all(s["step"] == "pipeline" for s in trace_doc["spans"]):
+            raise HTTPException(409, "trace has no steps to judge; check the span-to-step rules")
         diagnosis = diagnose(trace_doc, llm)
         conn.execute(
             "INSERT OR REPLACE INTO diagnoses "

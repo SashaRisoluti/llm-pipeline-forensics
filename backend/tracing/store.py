@@ -39,6 +39,18 @@ CREATE TABLE IF NOT EXISTS eval_cases (
     created_at TEXT,
     json_path TEXT
 );
+CREATE TABLE IF NOT EXISTS otlp_spans (
+    trace_id TEXT NOT NULL,
+    span_id TEXT NOT NULL,
+    parent_span_id TEXT,
+    name TEXT,
+    start_ns INTEGER,
+    end_ns INTEGER,
+    error INTEGER,
+    error_message TEXT,
+    attributes TEXT,
+    PRIMARY KEY (trace_id, span_id)
+);
 CREATE TABLE IF NOT EXISTS eval_results (
     run_at TEXT,
     case_id TEXT,
