@@ -104,3 +104,9 @@ Fixtures in `backend/tests/fixtures/otlp/` are recorded by `record_fixtures.py` 
 - the mapping rules;
 - out-of-order and batched spans, duplicate ids, oversized bodies;
 - an end-to-end test that ingests a fixture, diagnoses it with a stub judge and checks the root-cause step.
+
+## Follow-up decisions (2026-12-03)
+
+- `content = "hash"` also hashes error messages; the diagnosis then shows the hash instead of the error text. Accepted.
+- The `examples/langchain_rag/` example (deliverable 5) ships a rules file, so LangChain's trivial runnables (prompt template, output parser) are not judged as steps.
+- A shared token for `/v1/traces` is deferred until later.
