@@ -76,3 +76,21 @@ def test_error_span_marks_trace(tmp_env: dict[str, Path]) -> None:
     ).fetchone()
     assert span["status"] == "error"
     assert span["error"] == "boom"
+
+
+def test_write_trace_rewrite_keeps_flag(tmp_env: dict[str, Path]) -> None:
+    from tracing.store import write_trace
+
+    conn = connect(tmp_env["db"])
+    record = {"span_id": "a" * 16, "step": "extract", "status": "ok",
+              "started_at": "2026-12-03T10:00:00+00:00"}
+    write_trace(conn, tmp_env["traces"], "t" * 32, [record], doc_id=None)
+    conn.execute("UPDATE traces SET flagged=1")
+    late = {**record, "span_id": "b" * 16, "step": "summarize", "status": "error",
+            "started_at": "2026-12-03T10:00:01+00:00"}
+    write_trace(conn, tmp_env["traces"], "t" * 32, [late, record], doc_id=None)
+    row = conn.execute("SELECT flagged, status, created_at FROM traces").fetchone()
+    assert (row["flagged"], row["status"]) == (1, "error")
+    assert row["created_at"] == "2026-12-03T10:00:00+00:00"
+    doc = json.loads((tmp_env["traces"] / f"{'t' * 32}.json").read_text())
+    assert [s["step"] for s in doc["spans"]] == ["extract", "summarize"]

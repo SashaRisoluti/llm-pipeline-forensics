@@ -1,5 +1,7 @@
+import json
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS traces (
@@ -52,3 +54,37 @@ def connect(db_path: Path) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
     return conn
+
+
+def write_span_rows(conn: sqlite3.Connection, trace_id: str, records: list[dict[str, Any]]) -> None:
+    conn.executemany(
+        "INSERT OR REPLACE INTO spans "
+        "(span_id, trace_id, step, status, latency_ms, tokens_in, tokens_out,"
+        " confidence, error, started_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        [(r["span_id"], trace_id, r["step"], r["status"], r.get("latency_ms"),
+          r.get("tokens_in"), r.get("tokens_out"), r.get("confidence"), r.get("error"),
+          r["started_at"]) for r in records],
+    )
+
+
+def write_trace(
+    conn: sqlite3.Connection, traces_dir: Path, trace_id: str,
+    spans: list[dict[str, Any]], doc_id: str | None,
+) -> None:
+    """Write the trace JSON file and its `traces` row. Rewriting a trace keeps its flag."""
+    spans = sorted(spans, key=lambda s: s["started_at"])
+    status = "error" if any(s["status"] == "error" for s in spans) else "ok"
+    path = traces_dir / f"{trace_id}.json"
+    path.write_text(json.dumps({
+        "trace_id": trace_id,
+        "doc_id": doc_id,
+        "created_at": spans[0]["started_at"],
+        "status": status,
+        "spans": spans,
+    }, indent=2, default=str), encoding="utf-8")
+    conn.execute(
+        "INSERT INTO traces (trace_id, doc_id, created_at, status, flagged, json_path) "
+        "VALUES (?,?,?,?,0,?) ON CONFLICT(trace_id) DO UPDATE SET doc_id=excluded.doc_id, "
+        "created_at=excluded.created_at, status=excluded.status, json_path=excluded.json_path",
+        (trace_id, doc_id, spans[0]["started_at"], status, str(path)),
+    )
