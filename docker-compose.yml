@@ -9,6 +9,7 @@ services:
       - ./data:/data
     ports:
       - "8000:8000"
+      - "4318:8000"   # OTLP/HTTP default port, for POST /v1/traces
 
   frontend:
     build:

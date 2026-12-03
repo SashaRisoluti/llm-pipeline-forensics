@@ -1,4 +1,3 @@
-import json
 import sqlite3
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -9,6 +8,7 @@ from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 
 from tracing.recorder import PayloadRecorder
+from tracing.store import write_span_rows, write_trace
 
 
 class ForensicsExporter(SpanExporter):
@@ -47,39 +47,16 @@ class ForensicsExporter(SpanExporter):
                 "raw_response": payload.get("raw_response"),
             }
             self._buffers.setdefault(trace_id, []).append(record)
-            self._db.execute(
-                "INSERT OR REPLACE INTO spans "
-                "(span_id, trace_id, step, status, latency_ms, tokens_in, tokens_out,"
-                " confidence, error, started_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                (record["span_id"], trace_id, record["step"], record["status"],
-                 record["latency_ms"], record["tokens_in"], record["tokens_out"],
-                 record["confidence"], record["error"], record["started_at"]),
-            )
+            write_span_rows(self._db, trace_id, [record])
             if span.parent is None:
                 self._flush_trace(trace_id, record)
         self._db.commit()
         return SpanExportResult.SUCCESS
 
     def _flush_trace(self, trace_id: str, root_record: dict[str, Any]) -> None:
-        spans = self._buffers.pop(trace_id)
-        spans.sort(key=lambda s: s["started_at"])
         root_input = root_record.get("input") or {}
         doc_id = root_input.get("doc_id") if isinstance(root_input, dict) else None
-        status = "error" if any(s["status"] == "error" for s in spans) else "ok"
-        path = self._dir / f"{trace_id}.json"
-        path.write_text(json.dumps({
-            "trace_id": trace_id,
-            "doc_id": doc_id,
-            "created_at": spans[0]["started_at"],
-            "status": status,
-            "spans": spans,
-        }, indent=2, default=str), encoding="utf-8")
-        self._db.execute(
-            "INSERT OR REPLACE INTO traces "
-            "(trace_id, doc_id, created_at, status, flagged, json_path) "
-            "VALUES (?,?,?,?,0,?)",
-            (trace_id, doc_id, spans[0]["started_at"], status, str(path)),
-        )
+        write_trace(self._db, self._dir, trace_id, self._buffers.pop(trace_id), doc_id)
 
     def shutdown(self) -> None:
         pass

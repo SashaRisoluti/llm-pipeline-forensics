@@ -6,6 +6,7 @@ COPY tracing ./tracing
 COPY forensics ./forensics
 COPY evals ./evals
 COPY api ./api
+COPY ingest ./ingest
 COPY scripts ./scripts
 RUN pip install --no-cache-dir .
 ENV DATA_DIR=/data

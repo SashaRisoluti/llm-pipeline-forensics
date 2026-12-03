@@ -1,0 +1,13 @@
+# Packages used by record_fixtures.py to produce the OTLP fixtures in this folder.
+# Not needed to run the tests: the recorded payloads are committed.
+langchain-core==1.9.0
+openinference-instrumentation-langchain==0.1.91
+openinference-semantic-conventions==0.1.48
+openai==3.63.0
+opentelemetry-instrumentation-openai-v2==2.4b0
+# 2.4b0 imports opentelemetry.util.genai.instruments, removed in util-genai 1.2b0
+opentelemetry-util-genai==1.1b0
+opentelemetry-sdk==1.45.3
+opentelemetry-exporter-otlp-proto-common==1.45.3
+opentelemetry-proto==1.45.3
+httpx==0.29.0

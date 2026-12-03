@@ -86,6 +86,44 @@ Currency mismatches are traced reliably; ambiguous-category faults are not yet t
 | POST/GET | `/api/evals` | Create or list eval cases |
 | POST | `/api/evals/run` | Re-run the eval set |
 | GET | `/api/stats` | Aggregates for the dashboard |
+| POST | `/v1/traces` | Ingest OTLP/HTTP spans from your own pipeline |
+
+## Ingest your own traces
+
+The backend accepts OpenTelemetry trace exports at `POST /v1/traces` (OTLP/HTTP, protobuf or JSON, optionally gzip-compressed). Spans that follow the OpenInference conventions (Phoenix, LangChain and LlamaIndex instrumentors) or the OpenTelemetry GenAI conventions are mapped to pipeline steps. You can then flag and diagnose them like the built-in demo.
+
+Point your instrumented pipeline at the server:
+
+```bash
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318   # Docker Compose; use :8000 when running uvicorn directly
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+# opentelemetry-instrumentation-openai-v2 only puts prompts and responses on spans with:
+export OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental
+export OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=span_only
+```
+
+**Mapping spans to steps.** By default, the direct children of the root span are the steps. Everything below a step folds into it: token counts are summed, and the prompt and response come from the LLM call inside. For other trace shapes, write rules in a TOML file and set `FORENSICS_INGEST_CONFIG` to its path. Rules are checked in order, and the first match wins:
+
+```toml
+[ingest]
+content = "truncate"        # truncate (default, 4000 characters) | full | hash
+truncate_chars = 4000
+
+[[steps]]
+step = "retrieve"
+span_name = "*Retriever"                 # glob on the span name
+
+[[steps]]
+step = "generate"
+attribute = "openinference.span.kind"    # attribute present, optionally with a value
+equals = "LLM"
+
+[[steps]]
+step = "extract"
+under = "extract*"                       # the span or one of its ancestors has this name
+```
+
+**What is stored.** Prompt and response text is truncated to 4,000 characters before storage by default. Attributes the mapping does not read are dropped. A step that arrives with no input or output is marked unjudgeable instead of being scored. The endpoint has no authentication, so keep it on localhost or a private network. The design is in [docs/design/specs/2026-12-03-otlp-ingest-design.md](docs/design/specs/2026-12-03-otlp-ingest-design.md).
 
 ## Stack
 
