@@ -6,6 +6,7 @@ dependencies = [
     "pydantic>=2.7",
     "google-genai>=1.0",
     "opentelemetry-sdk>=1.25",
+    "opentelemetry-proto>=1.25",
     "fastapi>=0.111",
     "uvicorn>=0.30",
 ]
@@ -29,10 +30,17 @@ ignore = ["UP042"]
 strict = true
 python_version = "3.12"
 plugins = ["pydantic.mypy"]
+# the recording script imports instrumentors that are not project dependencies
+exclude = ["tests/fixtures/"]
+
+[[tool.mypy.overrides]]
+# protobuf ships no type hints
+module = ["google.protobuf.*"]
+ignore_missing_imports = true
 
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["pipeline", "tracing", "forensics", "evals", "api"]
+packages = ["pipeline", "tracing", "forensics", "evals", "api", "ingest"]
