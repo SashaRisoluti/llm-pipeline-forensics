@@ -24,6 +24,7 @@ KEPT_KEYS = {
     "gen_ai.usage.prompt_tokens", "gen_ai.usage.completion_tokens",
     "gen_ai.input.messages", "gen_ai.output.messages", "gen_ai.system_instructions",
     "error.type",
+    "forensics.step",  # set by forensics_sdk
 }
 MESSAGE_KEY = re.compile(r"llm\.(input|output)_messages\.\d+\.message\.(role|content)")
 CONTENT_KEYS = {

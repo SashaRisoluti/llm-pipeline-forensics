@@ -220,3 +220,18 @@ def test_built_in_runs_and_ingested_traces_coexist(
     listed = {t["trace_id"] for t in c.get("/api/traces").json()}
     assert listed == {built_in, trace_id_of("openai_pipeline")}
     assert c.get(f"/api/traces/{built_in}").json()["doc_id"] == "d1"
+
+
+def test_end_to_end_sdk_pipeline(client: tuple[TestClient, MockLLM]) -> None:
+    c, llm = client
+    post(c, fixture_bytes("sdk_pipeline.pb"))
+    llm.responses.extend([
+        JudgeVerdict(score=5, reasoning="document read correctly"),        # intake
+        JudgeVerdict(score=2, reasoning="currency is DKK, not EUR"),       # extract
+        JudgeVerdict(score=2, reasoning="repeats the wrong currency"),     # summarize
+        CategoryVerdict(category=FailureCategory.extraction_hallucination,
+                        explanation="currency invented"),
+    ])
+    diagnosis = c.post(f"/api/traces/{trace_id_of('sdk_pipeline')}/flag").json()
+    assert diagnosis["root_cause_step"] == "extract"
+    assert diagnosis["confident"] is True

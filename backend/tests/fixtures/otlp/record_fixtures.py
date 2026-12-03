@@ -5,10 +5,12 @@ in-memory exporter and encodes them with the OTLP exporter's own encoder, so eac
 .pb file holds the bytes an OTLP/HTTP exporter would POST to /v1/traces.
 
     python -m venv /tmp/rec && /tmp/rec/bin/pip install -r requirements.txt
-    /tmp/rec/bin/python record_fixtures.py
+    /tmp/rec/bin/python record_fixtures.py            # every scenario
+    /tmp/rec/bin/python record_fixtures.py sdk        # one scenario
 
-Each OpenAI scenario runs in its own process: the GenAI instrumentation reads its
-content-capture settings from the environment when it is set up.
+The OpenAI and SDK scenarios each run in their own process: the GenAI
+instrumentation reads its settings from the environment when it is set up, and
+the SDK uses the process-wide tracer provider, which can only be set once.
 """
 
 import base64
@@ -31,7 +33,7 @@ PACKAGES = [
     "langchain-core", "openinference-instrumentation-langchain",
     "openinference-semantic-conventions", "openai", "opentelemetry-instrumentation-openai-v2",
     "opentelemetry-util-genai", "opentelemetry-sdk", "opentelemetry-exporter-otlp-proto-common",
-    "opentelemetry-proto",
+    "opentelemetry-proto", "forensics-sdk",
 ]
 
 
@@ -144,6 +146,32 @@ def record_openai(name: str) -> None:
     _save(name, exporter)
 
 
+def record_sdk() -> None:
+    import forensics_sdk as forensics
+    from opentelemetry import trace
+
+    provider, exporter = _provider()
+    trace.set_tracer_provider(provider)
+    text = "Invoice INV-1042 from Nordlys ApS: total 12,400 DKK, due 2026-12-15."
+
+    @forensics.step("intake")
+    def intake(text: str) -> dict[str, str]:
+        return {"doc_id": "INV-1042", "text": text}
+
+    @forensics.step("extract")
+    def extract(doc: dict[str, str]) -> dict[str, object]:
+        return {"amount": 12400, "currency": "EUR"}  # the fault: DKK became EUR
+
+    # the pipeline runs inside a web request, so the steps are not children of the root
+    with provider.get_tracer("web").start_as_current_span("POST /invoices"), \
+            forensics.pipeline("invoice"):
+        entities = extract(intake(text))
+        with forensics.step("summarize") as s:
+            s.input(entities)
+            s.output("Invoice from Nordlys ApS for 12,400 EUR.")
+    _save("sdk_pipeline", exporter)
+
+
 def write_json(pb_name: str) -> None:
     """OTLP/JSON copy of a protobuf fixture: hex ids, integer enums, camelCase keys."""
     from google.protobuf.json_format import MessageToDict
@@ -170,21 +198,27 @@ def write_json(pb_name: str) -> None:
     print(f"{pb_name}.json: derived from {pb_name}.pb")
 
 
-def main() -> None:
-    record_langchain()
-    content_env = {"OTEL_SEMCONV_STABILITY_OPT_IN": "gen_ai_latest_experimental",
-                   "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT": "span_only"}
-    for name, extra in (("openai_pipeline", content_env), ("openai_no_content", {})):
-        env = {k: v for k, v in os.environ.items() if not k.startswith("OTEL_")} | extra
-        subprocess.run([sys.executable, __file__, name], env=env, check=True)
-    write_json("langchain_rag")
+CONTENT_ENV = {"OTEL_SEMCONV_STABILITY_OPT_IN": "gen_ai_latest_experimental",
+               "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT": "span_only"}
+SUBPROCESS = {"openai_pipeline": CONTENT_ENV, "openai_no_content": {}, "sdk": {}}
+
+
+def main(names: list[str]) -> None:
+    for name in names or ["langchain", *SUBPROCESS]:
+        if name == "langchain":
+            record_langchain()
+            write_json("langchain_rag")
+        else:
+            env = {k: v for k, v in os.environ.items() if not k.startswith("OTEL_")}
+            subprocess.run([sys.executable, __file__, "--child", name],
+                           env=env | SUBPROCESS[name], check=True)
     lines = [f"{p}=={version(p)}" for p in PACKAGES]
     (HERE / "VERSIONS.txt").write_text(
         f"python=={sys.version.split()[0]}\n" + "\n".join(lines) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1:
-        record_openai(sys.argv[1])
+    if sys.argv[1:2] == ["--child"]:
+        record_sdk() if sys.argv[2] == "sdk" else record_openai(sys.argv[2])
     else:
-        main()
+        main(sys.argv[1:])

@@ -13,14 +13,20 @@ from ingest.otlp import RawSpan
 TOKENS_IN = ("llm.token_count.prompt", "gen_ai.usage.input_tokens", "gen_ai.usage.prompt_tokens")
 TOKENS_OUT = ("llm.token_count.completion", "gen_ai.usage.output_tokens",
               "gen_ai.usage.completion_tokens")
+SDK_STEP = "forensics.step"
 OI_MESSAGE = re.compile(r"llm\.(input|output)_messages\.(\d+)\.message\.(role|content)")
 
 
 def build_records(spans: list[RawSpan], rules: list[StepRule]) -> list[dict[str, Any]]:
-    """Step records in start order: a `pipeline` record for the root, then one per step."""
+    """Step records in start order: a `pipeline` record for the root, then one per step.
+
+    Steps come from the config rules if there are any; else from spans marked by
+    forensics_sdk if the trace has any; else they are the direct children of the root.
+    """
     spans = sorted(spans, key=lambda s: (s.start_ns, s.span_id))
     by_id = {s.span_id: s for s in spans}
     root = next((s for s in spans if s.parent_span_id is None), None)
+    sdk_marked = any(SDK_STEP in s.attributes for s in spans)
 
     def parent(span: RawSpan) -> RawSpan | None:
         if span is root:
@@ -51,6 +57,9 @@ def build_records(spans: list[RawSpan], rules: list[StepRule]) -> list[dict[str,
         return names[span.span_id]
 
     def _step_name(span: RawSpan) -> str | None:
+        if not rules and sdk_marked:  # spans from forensics_sdk, wherever they sit
+            marker = span.attributes.get(SDK_STEP)
+            return None if marker is None else str(marker)
         if not rules:
             # default: direct children of the root; a lone span is its own step
             is_child = span is not root and parent(span) is root
