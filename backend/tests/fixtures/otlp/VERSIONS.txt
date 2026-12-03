@@ -8,3 +8,4 @@ opentelemetry-util-genai==1.1b0
 opentelemetry-sdk==1.45.3
 opentelemetry-exporter-otlp-proto-common==1.45.3
 opentelemetry-proto==1.45.3
+forensics-sdk==0.1.0

@@ -141,3 +141,23 @@ def test_deep_trace_maps_quickly() -> None:
     records = build_records(spans, [StepRule(under="nothing-matches")])
     assert steps(records) == ["pipeline"]
     assert time.perf_counter() - started < 5  # quadratic, not worse
+
+
+def test_sdk_steps_are_found_under_a_web_request_root() -> None:
+    records = fixture("sdk_pipeline")
+    assert steps(records) == ["pipeline", "intake", "extract", "summarize"]
+    assert records[2]["input"] == {"doc": {"doc_id": "INV-1042", "text": (
+        "Invoice INV-1042 from Nordlys ApS: total 12,400 DKK, due 2026-12-15.")}}
+    assert records[2]["output"] == {"amount": 12400, "currency": "EUR"}
+
+
+def test_sdk_marker_names_the_step_and_outermost_wins() -> None:
+    spans = [raw(1, None, "root", 10), raw(2, 1, "wrapper", 20),
+             raw(3, 2, "do_extract", 30, **{"forensics.step": "extract"}),
+             raw(4, 3, "inner", 40, **{"forensics.step": "inner"})]
+    assert steps(build_records(spans, [])) == ["pipeline", "extract"]
+
+
+def test_config_rules_win_over_sdk_markers() -> None:
+    records = fixture("sdk_pipeline", [StepRule(step="all", span_name="invoice")])
+    assert steps(records) == ["pipeline", "all"]

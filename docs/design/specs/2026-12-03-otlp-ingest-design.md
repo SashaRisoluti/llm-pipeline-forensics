@@ -51,7 +51,7 @@ With no `[[steps]]`, the default mapping (M1) applies.
 ## Mapping semantics
 
 - **Root:** the span with no parent id. Spans whose parent has not arrived are treated as children of the root (or of a placeholder root, if the root has not arrived either) until the parent arrives.
-- **Steps:** a span matched by a rule (or, by default, a direct child of the root) is a step. If a matched span sits inside another matched span, the outermost one wins.
+- **Steps:** a span matched by a rule is a step. Without rules, spans marked `forensics.step` by the SDK are the steps, if the trace has any (see the SDK spec); otherwise the direct children of the root are. If a matched span sits inside another matched span, the outermost one wins.
 - **Folding:** every other span below a step folds into that step. Spans that are neither a step nor below one are left out of the trace document; they stay in staging.
 - **Root record:** if the root is not a step, it becomes the step `pipeline`, which the engine and UI already skip.
 - **Order and names:** steps are ordered by start time. A repeated step name gets a suffix (`generate#2`), because the UI and eval creation use the step name as a key.
