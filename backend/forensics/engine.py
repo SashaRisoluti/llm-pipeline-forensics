@@ -56,6 +56,12 @@ def diagnose(trace_doc: dict[str, Any], llm: LLMProvider) -> Diagnosis:
                 step=s["step"], score=1,
                 reasoning=f"step errored: {s.get('error')}"))
             continue
+        if s.get("input") is None and s.get("output") is None:
+            unjudged.add(s["step"])
+            judgements.append(StepJudgement(
+                step=s["step"], score=3,
+                reasoning="unjudgeable: no input or output captured"))
+            continue
         prompt = JUDGE_PROMPT.format(
             step=s["step"],
             input=json.dumps(s.get("input"), default=str),

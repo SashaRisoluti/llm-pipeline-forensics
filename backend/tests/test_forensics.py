@@ -96,3 +96,20 @@ def test_all_steps_unjudgeable_is_unconfident() -> None:
     llm = MockLLM([RuntimeError("down"), RuntimeError("down"), RuntimeError("down")])
     d = diagnose(trace, llm)
     assert d.confident is False
+
+
+def test_step_without_content_is_unjudgeable_without_judge_call() -> None:
+    # e.g. GenAI instrumentation with content capture off: nothing for the judge to read
+    empty = {**span("extract"), "input": None, "output": None}
+    trace = make_trace([span("pipeline"), span("intake"), empty, span("classify")])
+    llm = MockLLM([
+        JudgeVerdict(score=5, reasoning="ok"),                # intake
+        JudgeVerdict(score=2, reasoning="wrong type"),        # classify
+        CategoryVerdict(category=FailureCategory.misclassification, explanation="type"),
+    ])
+    d = diagnose(trace, llm)
+    assert len(llm.prompts) == 3  # two step judgements + category, none for extract
+    extract = next(j for j in d.judgements if j.step == "extract")
+    assert extract.reasoning.startswith("unjudgeable: no input or output captured")
+    assert d.root_cause_step == "classify"  # compared with intake, extract skipped
+    assert d.confident is True
