@@ -3,7 +3,7 @@ import random
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from pydantic import BaseModel
 
@@ -84,7 +84,21 @@ class GeminiClient:
         raise ValueError("max_retries must be at least 1")
 
 
-PROVIDERS: dict[str, Callable[[], LLMProvider]] = {"gemini": GeminiClient}
+def _http_provider(class_name: str) -> Callable[..., LLMProvider]:
+    def build(**kwargs: Any) -> LLMProvider:
+        from pipeline import providers  # imports this module, so load it on first use
+
+        provider: LLMProvider = getattr(providers, class_name)(**kwargs)
+        return provider
+    return build
+
+
+PROVIDERS: dict[str, Callable[..., LLMProvider]] = {
+    "gemini": GeminiClient,
+    "ollama": _http_provider("OllamaClient"),
+    "openai": _http_provider("OpenAIClient"),
+    "azure": _http_provider("AzureOpenAIClient"),
+}
 
 
 def make_provider(name: str | None = None) -> LLMProvider:
