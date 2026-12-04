@@ -57,3 +57,8 @@ class Diagnosis(BaseModel):
     confident: bool
     judgements: list[StepJudgement]
     evidence_chain: list[str]
+    # judge usage: null for diagnoses stored before it was recorded, or cost with no price
+    tokens_in: int | None = None
+    tokens_out: int | None = None
+    cost_usd: float | None = None
+    cache_hits: int | None = None

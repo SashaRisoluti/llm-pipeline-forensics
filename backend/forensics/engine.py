@@ -3,7 +3,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from pipeline.llm import LLMProvider
+from pipeline.llm import LLMProvider, SpendingCapReached
 from pipeline.models import Diagnosis, FailureCategory, StepJudgement
 
 JUDGE_PROMPT = """You are a strict QA judge for the "{step}" step of a document pipeline.
@@ -71,6 +71,8 @@ def diagnose(trace_doc: dict[str, Any], llm: LLMProvider) -> Diagnosis:
             verdict, _ = llm.generate_structured(prompt, JudgeVerdict)
             judgements.append(StepJudgement(
                 step=s["step"], score=verdict.score, reasoning=verdict.reasoning))
+        except SpendingCapReached:
+            raise
         except Exception as exc:
             unjudged.add(s["step"])
             judgements.append(StepJudgement(
@@ -106,5 +108,7 @@ def _classify(llm: LLMProvider, root_step: str, judgements: list[StepJudgement])
     try:
         verdict, _ = llm.generate_structured(prompt, CategoryVerdict)
         return verdict.category
+    except SpendingCapReached:
+        raise
     except Exception:
         return FailureCategory.prompt_failure

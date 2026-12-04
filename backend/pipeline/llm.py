@@ -23,6 +23,10 @@ class RateLimitError(Exception):
     pass
 
 
+class SpendingCapReached(Exception):
+    """The judge's spending cap is used up; diagnosis stops instead of degrading."""
+
+
 class LLMProvider(Protocol):
     def generate_structured[T: BaseModel](
         self, prompt: str, schema: type[T]
@@ -101,9 +105,12 @@ PROVIDERS: dict[str, Callable[..., LLMProvider]] = {
 }
 
 
-def make_provider(name: str | None = None) -> LLMProvider:
-    """Build the provider named by `name`, else $LLM_PROVIDER, else gemini."""
+def make_provider(name: str | None = None, model: str | None = None) -> LLMProvider:
+    """Build the provider named by `name`, else $LLM_PROVIDER, else gemini.
+
+    `model` is passed on when given (not for llama, which takes LLAMA_MODEL_PATH).
+    """
     name = name or os.environ.get("LLM_PROVIDER", "gemini")
     if name not in PROVIDERS:
         raise ValueError(f"unknown LLM provider {name!r}; known: {sorted(PROVIDERS)}")
-    return PROVIDERS[name]()
+    return PROVIDERS[name](model=model) if model else PROVIDERS[name]()

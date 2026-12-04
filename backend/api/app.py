@@ -11,9 +11,10 @@ from pydantic import BaseModel
 from evals.runner import run_evals
 from evals.store import EvalCase, create_case
 from forensics.engine import diagnose
+from forensics.judge import JudgeConfig, JudgeSession, load_judge_config
 from ingest.api import make_router
 from ingest.config import IngestConfig, load_config
-from pipeline.llm import LLMProvider, make_provider
+from pipeline.llm import LLMProvider, SpendingCapReached, make_provider
 from pipeline.models import Diagnosis
 from pipeline.orchestrator import run_pipeline
 from tracing.exporter import ForensicsExporter
@@ -37,18 +38,31 @@ def _now() -> str:
 
 
 def create_app(
-    data_dir: Path, llm: LLMProvider | None = None, ingest_config: IngestConfig | None = None
+    data_dir: Path, llm: LLMProvider | None = None, ingest_config: IngestConfig | None = None,
+    judge_config: JudgeConfig | None = None,
 ) -> FastAPI:
     data_dir = Path(data_dir)
     conn = connect(data_dir / "forensics.db")
     recorder = PayloadRecorder()
     tracer = build_tracer(ForensicsExporter(conn, data_dir / "traces", recorder))
     evals_dir = data_dir / "evals"
+    config_path = os.environ.get("FORENSICS_INGEST_CONFIG")
+    config_file = Path(config_path) if config_path else None
+    judge_cfg = judge_config or load_judge_config(config_file)
+    judge_name = os.environ.get("JUDGE_PROVIDER") or judge_cfg.provider
+    judge_model = os.environ.get("JUDGE_MODEL") or judge_cfg.model
+    provider_label = judge_name or ("injected" if llm else os.environ.get("LLM_PROVIDER", "gemini"))
     if llm is None:
         llm = make_provider()
+    # the judge may run on another provider than the pipeline under test
+    judge_llm = make_provider(judge_name, judge_model) if judge_name else llm
+    model_label = (judge_model or getattr(judge_llm, "_model", None)
+                   or getattr(judge_llm, "_deployment", None) or "unknown")
+    # fail at startup, not on the first flag, if a cap is set for an unpriced model
+    JudgeSession(judge_llm, conn, judge_cfg, provider=provider_label, model=model_label,
+                 trace_id="")
     if ingest_config is None:
-        config_path = os.environ.get("FORENSICS_INGEST_CONFIG")
-        ingest_config = load_config(Path(config_path) if config_path else None)
+        ingest_config = load_config(config_file)
 
     app = FastAPI(title="Failure Forensics")
     app.add_middleware(CORSMiddleware, allow_origins=["*"],
@@ -100,7 +114,14 @@ def create_app(
         trace_doc = load_trace(trace_id)
         if all(s["step"] == "pipeline" for s in trace_doc["spans"]):
             raise HTTPException(409, "trace has no steps to judge; check the span-to-step rules")
-        diagnosis = diagnose(trace_doc, llm)
+        judge = JudgeSession(judge_llm, conn, judge_cfg, provider=provider_label,
+                             model=model_label, trace_id=trace_id)
+        try:
+            judge.check_cap()  # no tokens spent on a diagnosis that cannot start
+            diagnosis = diagnose(trace_doc, judge)
+        except SpendingCapReached as exc:
+            raise HTTPException(429, str(exc)) from exc
+        diagnosis = diagnosis.model_copy(update=judge.usage())
         conn.execute(
             "INSERT OR REPLACE INTO diagnoses "
             "(trace_id, root_cause_step, category, created_at, json) VALUES (?,?,?,?,?)",

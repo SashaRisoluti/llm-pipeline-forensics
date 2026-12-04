@@ -51,6 +51,22 @@ CREATE TABLE IF NOT EXISTS otlp_spans (
     attributes TEXT,
     PRIMARY KEY (trace_id, span_id)
 );
+CREATE TABLE IF NOT EXISTS judge_usage (
+    at TEXT NOT NULL,
+    trace_id TEXT,
+    provider TEXT,
+    model TEXT,
+    tokens_in INTEGER,
+    tokens_out INTEGER,
+    cost_usd REAL,
+    cached INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS judge_cache (
+    key TEXT PRIMARY KEY,
+    verdict TEXT NOT NULL,
+    tokens_in INTEGER,
+    tokens_out INTEGER
+);
 CREATE TABLE IF NOT EXISTS eval_results (
     run_at TEXT,
     case_id TEXT,

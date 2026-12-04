@@ -40,7 +40,7 @@ def load_config(path: Path | None) -> IngestConfig:
     if path is None:
         return IngestConfig()
     data = tomllib.loads(path.read_text(encoding="utf-8"))
-    unknown = set(data) - {"ingest", "steps"}
+    unknown = set(data) - {"ingest", "steps", "judge"}  # [judge] is read by forensics.judge
     if unknown:
         raise ValueError(f"unknown config tables: {sorted(unknown)}")
     return IngestConfig.model_validate({**data.get("ingest", {}), "steps": data.get("steps", [])})
