@@ -14,6 +14,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff==0.17.5", "mypy==2.4.1"]
+# AWS Bedrock judge: LLM_PROVIDER=bedrock
+bedrock = ["boto3>=1.35"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -37,6 +39,11 @@ exclude = ["tests/fixtures/"]
 [[tool.mypy.overrides]]
 # protobuf ships no type hints
 module = ["google.protobuf.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# optional extra: not installed in CI
+module = ["boto3"]
 ignore_missing_imports = true
 
 [build-system]

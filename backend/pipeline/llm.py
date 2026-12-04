@@ -102,6 +102,7 @@ PROVIDERS: dict[str, Callable[..., LLMProvider]] = {
     "ollama": _http_provider("OllamaClient"),
     "openai": _http_provider("OpenAIClient"),
     "azure": _http_provider("AzureOpenAIClient"),
+    "bedrock": _http_provider("BedrockClient"),
 }
 
 

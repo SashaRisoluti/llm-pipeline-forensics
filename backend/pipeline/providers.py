@@ -1,8 +1,9 @@
-"""LLM providers that speak HTTP: Ollama, OpenAI and Azure OpenAI.
+"""LLM providers that speak HTTP (Ollama, OpenAI, Azure OpenAI) and AWS Bedrock.
 
 Secrets and required settings come from the environment only; none has a default model.
 """
 
+import json
 import os
 import random
 import time
@@ -14,6 +15,7 @@ from pydantic import BaseModel
 from pipeline.llm import LLMCall
 
 RETRYABLE = (429, 503)  # rate limit, temporary overload
+BEDROCK_RETRYABLE = ("ThrottlingException", "ServiceUnavailableException")
 
 
 def _required(value: str | None, env: str) -> str:
@@ -135,3 +137,64 @@ class AzureOpenAIClient(_ChatCompletions):
         url = (f"{self._endpoint}/openai/deployments/{self._deployment}/chat/completions"
                f"?api-version={self._version}")
         return self._complete(url, {"api-key": self._key}, {}, prompt, schema)
+
+
+class BedrockClient:
+    """A model on AWS Bedrock, through boto3 (`pip install -e ".[bedrock]"`).
+
+    $BEDROCK_MODEL_ID is required. Region and credentials come from the standard AWS chain
+    (AWS_REGION, AWS_PROFILE, ...). The model needs tool use with a forced tool choice,
+    which is how the response schema is enforced.
+    """
+
+    def __init__(
+        self, model: str | None = None, *, client: Any = None, max_retries: int = 5,
+        base_delay: float = 2.0,
+    ) -> None:
+        self._model = _required(model, "BEDROCK_MODEL_ID")
+        if client is None:
+            import boto3
+
+            client = boto3.client("bedrock-runtime")
+        self._client = client
+        self._max_retries = max_retries
+        self._base_delay = base_delay
+
+    def _converse(self, **request: Any) -> dict[str, Any]:
+        delay = self._base_delay
+        for attempt in range(self._max_retries):
+            try:
+                data: dict[str, Any] = self._client.converse(**request)
+            except Exception as exc:  # botocore's ClientError, matched by code
+                code = getattr(exc, "response", {}).get("Error", {}).get("Code")
+                if code not in BEDROCK_RETRYABLE or attempt == self._max_retries - 1:
+                    raise
+                time.sleep(delay + random.uniform(0, delay / 2))
+                delay *= 2
+                continue
+            return data
+        raise ValueError("max_retries must be at least 1")
+
+    def generate_structured[T: BaseModel](
+        self, prompt: str, schema: type[T]
+    ) -> tuple[T, LLMCall]:
+        tool = schema.__name__
+        data = self._converse(
+            modelId=self._model,
+            messages=[{"role": "user", "content": [{"text": prompt}]}],
+            inferenceConfig={"temperature": 0},
+            toolConfig={
+                "tools": [{"toolSpec": {"name": tool, "inputSchema": {
+                    "json": schema.model_json_schema()}}}],
+                "toolChoice": {"tool": {"name": tool}},
+            })
+        blocks = data["output"]["message"]["content"]
+        tool_use = next((b["toolUse"] for b in blocks if "toolUse" in b), None)
+        if tool_use is None:
+            raise ValueError("Bedrock reply has no tool call")
+        text = json.dumps(tool_use["input"])
+        usage = data.get("usage") or {}
+        call = LLMCall(prompt=prompt, raw_response=text,
+                       tokens_in=usage.get("inputTokens", 0),
+                       tokens_out=usage.get("outputTokens", 0))
+        return schema.model_validate_json(text), call
