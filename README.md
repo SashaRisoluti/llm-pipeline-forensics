@@ -156,6 +156,7 @@ The judge can run on a different provider than the pipeline under test: set `JUD
 | `ollama` | `OLLAMA_MODEL`; `OLLAMA_HOST` (default `http://localhost:11434`) |
 | `openai` | `OPENAI_API_KEY`, `OPENAI_MODEL`; `OPENAI_BASE_URL` for compatible servers |
 | `azure` | `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_VERSION`, `AZURE_OPENAI_DEPLOYMENT` |
+| `bedrock` | `BEDROCK_MODEL_ID`, plus AWS credentials and region from the standard chain; install with `pip install -e ".[bedrock]"`. The model must support tool use |
 | `gemini` | `GEMINI_API_KEY` |
 
 Judge calls are cached by a hash of provider, model, prompt and response schema, so flagging the same trace again costs nothing. The cache stores the verdict and token counts, never the prompt. Each diagnosis reports `tokens_in`, `tokens_out`, `cost_usd` and `cache_hits`. Cost is estimated from prices you provide, because none ship with the code; a model without a price has cost `null`. An optional spending cap makes the flag endpoint answer `429` once it is reached:
@@ -176,7 +177,7 @@ A cap needs a price for the judge's model, otherwise the server refuses to start
 
 ## Stack
 
-Python 3.12 · Pydantic v2 · OpenTelemetry SDK with a custom exporter · SQLite · FastAPI · React + react-flow + recharts · Docker Compose · LLM: Gemini Flash-Lite by default, behind a provider interface (`LLM_PROVIDER`: `gemini`, `ollama`, `openai`, `azure`; AWS Bedrock is on the roadmap)
+Python 3.12 · Pydantic v2 · OpenTelemetry SDK with a custom exporter · SQLite · FastAPI · React + react-flow + recharts · Docker Compose · LLM: Gemini Flash-Lite by default, behind a provider interface (`LLM_PROVIDER`: `gemini`, `ollama`, `openai`, `azure`, `bedrock`)
 
 ## Development
 
@@ -198,7 +199,6 @@ cd ../sdk && pip install -e ".[dev]" && pytest   # the pipeline SDK, tested sepa
 
 ## Roadmap
 
-- [ ] Provider adapter for AWS Bedrock
 - [ ] Financial document flow (credit application intake) with domain-specific failure categories
 - [ ] Judge agreement study: LLM judge vs human labels on 100 traces
 - [ ] Measure how many eval cases stay fixed after a prompt change

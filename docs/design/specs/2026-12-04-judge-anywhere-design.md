@@ -13,7 +13,7 @@ Run the judge on any of several providers, cache its calls, record tokens and es
 | Topic | Choice | Status |
 | --- | --- | --- |
 | Adapters | Ollama, OpenAI and Azure OpenAI over `httpx` REST; Gemini and llama.cpp exist already. All sit behind the `LLMProvider` protocol and share one retry on 429/503 | Done in this PR |
-| Bedrock | Needs `boto3` (SigV4 signing) | Open: waits for approval of the dependency |
+| Bedrock | `boto3` (optional extra `bedrock`), Converse API; the response schema is the input schema of a forced tool call, so the model must support tool use | Done |
 | Models | No default model for any new provider: `OLLAMA_MODEL`, `OPENAI_MODEL`, `AZURE_OPENAI_DEPLOYMENT` are required | Open: default local model is the author's call |
 | Default provider | Unchanged: Gemini | Open |
 | Judge provider | `JUDGE_PROVIDER` and `JUDGE_MODEL` (or `[judge]` in the config file), defaulting to `LLM_PROVIDER`. The pipeline and the eval re-runs keep `LLM_PROVIDER`. The eval runner's own verdict call is not metered yet | Done, except the eval verdict |
@@ -43,4 +43,4 @@ output_per_mtok = 0.0
 
 ## Out of scope
 
-Bedrock until `boto3` is approved · caching pipeline calls · price tables · a UI for usage.
+Caching pipeline calls · price tables · a UI for usage.

@@ -6,7 +6,7 @@ import pytest
 from pydantic import BaseModel
 
 from pipeline.llm import PROVIDERS, make_provider
-from pipeline.providers import AzureOpenAIClient, OllamaClient, OpenAIClient
+from pipeline.providers import AzureOpenAIClient, BedrockClient, OllamaClient, OpenAIClient
 
 
 class Out(BaseModel):
@@ -148,3 +148,96 @@ def test_registered_and_selectable(monkeypatch: pytest.MonkeyPatch) -> None:
     assert {"ollama", "openai", "azure"} <= set(PROVIDERS)
     monkeypatch.setenv("OLLAMA_MODEL", "m1")
     assert isinstance(make_provider("ollama"), OllamaClient)
+
+
+class FakeClientError(Exception):
+    """Shaped like botocore's ClientError, which the tests do not need installed."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.response = {"Error": {"Code": code}}
+
+
+class FakeBedrock:
+    """Stands in for a boto3 bedrock-runtime client: records calls, replays outcomes."""
+
+    def __init__(self, outcomes: list[dict[str, Any] | Exception]) -> None:
+        self.outcomes = list(outcomes)
+        self.calls: list[dict[str, Any]] = []
+
+    def converse(self, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append(kwargs)
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+
+def bedrock_reply(tool_input: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {"output": {"message": {"role": "assistant", "content": [
+                {"toolUse": {"toolUseId": "t1", "name": "Out",
+                             "input": tool_input or {"answer": "42"}}}]}},
+            "usage": {"inputTokens": 11, "outputTokens": 4}}
+
+
+def test_bedrock_request_and_response() -> None:
+    fake = FakeBedrock([bedrock_reply()])
+    out, call = BedrockClient(model="m1", client=fake).generate_structured("q?", Out)
+    assert out == Out(answer="42")
+    assert (call.prompt, call.tokens_in, call.tokens_out) == ("q?", 11, 4)
+    assert json.loads(call.raw_response) == {"answer": "42"}
+    sent = fake.calls[0]
+    assert sent["modelId"] == "m1"
+    assert sent["messages"] == [{"role": "user", "content": [{"text": "q?"}]}]
+    assert sent["inferenceConfig"] == {"temperature": 0}
+    # the schema is the input schema of a tool the model is forced to call
+    assert sent["toolConfig"]["tools"][0]["toolSpec"]["inputSchema"] == {
+        "json": Out.model_json_schema()}
+    assert sent["toolConfig"]["toolChoice"] == {"tool": {"name": "Out"}}
+
+
+def test_bedrock_requires_a_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("BEDROCK_MODEL_ID", raising=False)
+    with pytest.raises(ValueError, match="BEDROCK_MODEL_ID"):
+        BedrockClient(client=FakeBedrock([]))
+
+
+@pytest.mark.parametrize("code", ["ThrottlingException", "ServiceUnavailableException"])
+def test_bedrock_retries_then_succeeds(code: str) -> None:
+    fake = FakeBedrock([FakeClientError(code), bedrock_reply()])
+    out, _ = BedrockClient(model="m1", client=fake, base_delay=0.0).generate_structured(
+        "q?", Out)
+    assert out == Out(answer="42") and len(fake.calls) == 2
+
+
+def test_bedrock_gives_up_after_max_retries() -> None:
+    fake = FakeBedrock([FakeClientError("ThrottlingException")] * 2)
+    client = BedrockClient(model="m1", client=fake, max_retries=2, base_delay=0.0)
+    with pytest.raises(FakeClientError):
+        client.generate_structured("q?", Out)
+    assert len(fake.calls) == 2
+
+
+def test_bedrock_other_errors_are_not_retried() -> None:
+    fake = FakeBedrock([FakeClientError("AccessDeniedException")])
+    with pytest.raises(FakeClientError):
+        BedrockClient(model="m1", client=fake, base_delay=0.0).generate_structured("q?", Out)
+    assert len(fake.calls) == 1
+
+
+def test_bedrock_reply_without_a_tool_call_raises() -> None:
+    fake = FakeBedrock([{"output": {"message": {"content": [{"text": "no tool"}]}}}])
+    with pytest.raises(ValueError, match="tool"):
+        BedrockClient(model="m1", client=fake).generate_structured("q?", Out)
+
+
+def test_bedrock_invalid_reply_raises_validation_error() -> None:
+    from pydantic import ValidationError
+
+    fake = FakeBedrock([bedrock_reply({"x": 1})])
+    with pytest.raises(ValidationError):
+        BedrockClient(model="m1", client=fake).generate_structured("q?", Out)
+
+
+def test_bedrock_is_registered() -> None:
+    assert "bedrock" in PROVIDERS
