@@ -16,7 +16,7 @@ Run the judge on any of several providers, cache its calls, record tokens and es
 | Bedrock | Needs `boto3` (SigV4 signing) | Open: waits for approval of the dependency |
 | Models | No default model for any new provider: `OLLAMA_MODEL`, `OPENAI_MODEL`, `AZURE_OPENAI_DEPLOYMENT` are required | Open: default local model is the author's call |
 | Default provider | Unchanged: Gemini | Open |
-| Judge provider | `JUDGE_PROVIDER` and `JUDGE_MODEL` (or `[judge]` in the config file), defaulting to `LLM_PROVIDER`. The pipeline and the eval re-runs keep `LLM_PROVIDER` | Done |
+| Judge provider | `JUDGE_PROVIDER` and `JUDGE_MODEL` (or `[judge]` in the config file), defaulting to `LLM_PROVIDER`. The pipeline and the eval re-runs keep `LLM_PROVIDER`. The eval runner's own verdict call is not metered yet | Done, except the eval verdict |
 | Cache | SQLite table keyed by `sha256(provider, model, prompt, schema)`. Stores the verdict JSON and token counts, never the prompt. A hit costs 0 | Open: privacy of stored verdicts |
 | Cost | `[judge.prices."<model>"]` with `input_per_mtok` and `output_per_mtok` in USD. No prices ship with the code. A model without a price has cost `null` | Done |
 | Cap | `cap_usd_per_diagnosis` and `cap_usd_per_day` (rolling 24 hours), both off unless set. A cap with an unpriced model refuses to run. Reaching it raises `SpendingCapReached`; the flag endpoint returns 429 and stores nothing | Open: amounts and scope are the author's call |

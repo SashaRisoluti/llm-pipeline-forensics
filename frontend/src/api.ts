@@ -46,6 +46,10 @@ export interface Diagnosis {
   confident: boolean;
   judgements: Judgement[];
   evidence_chain: string[];
+  tokens_in?: number | null;
+  tokens_out?: number | null;
+  cost_usd?: number | null;
+  cache_hits?: number | null;
 }
 
 export interface EvalCaseSummary {

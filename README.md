@@ -147,9 +147,36 @@ under = "extract*"                       # the span or one of its ancestors has 
 
 **What is stored.** Prompt and response text is truncated to 4,000 characters before storage by default. Attributes the mapping does not read are dropped. A step that arrives with no input or output is marked unjudgeable instead of being scored. The endpoint has no authentication, so keep it on localhost or a private network. The design is in [docs/design/specs/2026-12-03-otlp-ingest-design.md](docs/design/specs/2026-12-03-otlp-ingest-design.md).
 
+## Choose the judge
+
+The judge can run on a different provider than the pipeline under test: set `JUDGE_PROVIDER` and `JUDGE_MODEL`, or the same keys in a `[judge]` table of the config file. They default to `LLM_PROVIDER`. Keys and endpoints come only from the environment, and there is no default model for the new providers:
+
+| Provider | Required environment |
+|---|---|
+| `ollama` | `OLLAMA_MODEL`; `OLLAMA_HOST` (default `http://localhost:11434`) |
+| `openai` | `OPENAI_API_KEY`, `OPENAI_MODEL`; `OPENAI_BASE_URL` for compatible servers |
+| `azure` | `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_VERSION`, `AZURE_OPENAI_DEPLOYMENT` |
+| `gemini` | `GEMINI_API_KEY` |
+
+Judge calls are cached by a hash of provider, model, prompt and response schema, so flagging the same trace again costs nothing. The cache stores the verdict and token counts, never the prompt. Each diagnosis reports `tokens_in`, `tokens_out`, `cost_usd` and `cache_hits`. Cost is estimated from prices you provide, because none ship with the code; a model without a price has cost `null`. An optional spending cap makes the flag endpoint answer `429` once it is reached:
+
+```toml
+[judge]
+provider = "ollama"
+model = "your-model"
+cap_usd_per_diagnosis = 0.05    # optional
+cap_usd_per_day = 1.00          # optional, rolling 24 hours across diagnoses
+
+[judge.prices."your-model"]     # USD per million tokens; 0 for a local model
+input_per_mtok = 0.0
+output_per_mtok = 0.0
+```
+
+A cap needs a price for the judge's model, otherwise the server refuses to start. The design is in [docs/design/specs/2026-12-04-judge-anywhere-design.md](docs/design/specs/2026-12-04-judge-anywhere-design.md).
+
 ## Stack
 
-Python 3.12 · Pydantic v2 · OpenTelemetry SDK with a custom exporter · SQLite · FastAPI · React + react-flow + recharts · Docker Compose · LLM: Gemini Flash-Lite by default, behind a provider interface (`LLM_PROVIDER`) (AWS Bedrock and Azure OpenAI adapters are on the roadmap)
+Python 3.12 · Pydantic v2 · OpenTelemetry SDK with a custom exporter · SQLite · FastAPI · React + react-flow + recharts · Docker Compose · LLM: Gemini Flash-Lite by default, behind a provider interface (`LLM_PROVIDER`: `gemini`, `ollama`, `openai`, `azure`; AWS Bedrock is on the roadmap)
 
 ## Development
 
@@ -171,7 +198,7 @@ cd ../sdk && pip install -e ".[dev]" && pytest   # the pipeline SDK, tested sepa
 
 ## Roadmap
 
-- [ ] Provider adapters for AWS Bedrock and Azure OpenAI
+- [ ] Provider adapter for AWS Bedrock
 - [ ] Financial document flow (credit application intake) with domain-specific failure categories
 - [ ] Judge agreement study: LLM judge vs human labels on 100 traces
 - [ ] Measure how many eval cases stay fixed after a prompt change
